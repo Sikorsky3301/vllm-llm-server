@@ -1,0 +1,13 @@
+.env
+client/.env
+nginx/api_keys.map
+__pycache__/
+*.pyc
+
+# Python virtual environments
+.venv/
+venv/
+.vllm_venv/
+client/.venv/
+client/venv/
+client/.vllm_venv/

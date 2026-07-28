@@ -1,0 +1,141 @@
+networks:
+  vllm_net:
+    driver: bridge
+
+volumes:
+  hf_cache:
+  prometheus_data:
+  grafana_data:
+  mlflow_data:
+
+services:
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: vllm
+    restart: unless-stopped
+    ipc: host # vLLM recommends host IPC for its internal shared-memory usage
+    environment:
+      - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN}
+      - HF_HOME=/root/.cache/huggingface
+      # vLLM disables pinned memory (and thus UVA) under WSL2 by default,
+      # which makes the V1 GPU model runner fail with "UVA is not
+      # available". This only matters when Docker is running inside WSL2
+      # (e.g. Docker Desktop on Windows) and is a no-op on native Linux
+      # hosts (e.g. Vast.ai).
+      - VLLM_WSL2_ENABLE_PIN_MEMORY=1
+    command:
+      - "--model"
+      - "${MODEL_NAME:-Qwen/Qwen3-4B-Instruct}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8000"
+      - "--max-model-len"
+      - "${MAX_MODEL_LEN:-8192}"
+      - "--gpu-memory-utilization"
+      - "${GPU_MEMORY_UTILIZATION:-0.70}"
+      - "--enforce-eager"
+      # Required for clients (e.g. Open WebUI) that send tool_choice="auto".
+      # "hermes" is the correct parser for the Qwen model family (2.5 and 3);
+      # if you swap MODEL_NAME to a different family, change this parser too
+      # (e.g. "llama3_json" for Llama 3.1, "mistral" for Mistral models).
+      - "--enable-auto-tool-choice"
+      - "--tool-call-parser"
+      - "hermes"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    networks:
+      - vllm_net
+    # Intentionally NOT publishing a host port: only nginx should be
+    # publicly reachable. Uncomment ONLY for local debugging, and remove
+    # again once you've confirmed nginx auth works end-to-end.
+    # ports:
+    #   - "8000:8000"
+    healthcheck:
+      # curl isn't guaranteed present in this image; python3 always is.
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)\" || exit 1"]
+      interval: 30s
+      timeout: 50s
+      start_period: 300s # model download + weight loading can take a while on first boot
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    # Legacy fallback if `deploy.resources.reservations.devices` isn't picked
+    # up by your docker/compose version (requires
+    # `nvidia-ctk runtime configure --runtime=docker` + daemon restart):
+    # runtime: nvidia
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: nginx
+    restart: unless-stopped
+    depends_on:
+      vllm:
+        condition: service_healthy
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./nginx/api_keys.map:/etc/nginx/api_keys.map:ro
+    ports:
+      - "8000:80" # the ONLY service meant to be publicly reachable
+    networks:
+      - vllm_net
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: unless-stopped
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090" # convenience port; not required to be public in real prod
+    networks:
+      - vllm_net
+    depends_on:
+      - vllm
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000" # convenience port; not required to be public in real prod
+    networks:
+      - vllm_net
+    depends_on:
+      - prometheus
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.14.1
+    container_name: mlflow
+    restart: unless-stopped
+    working_dir: /mlflow
+    entrypoint: ["/bin/bash", "-c"]
+    # The named volume mounts an empty /mlflow, so the db/artifacts
+    # subdirectories need to be created before sqlite can open a file there.
+    command:
+      - >
+        mkdir -p /mlflow/db /mlflow/artifacts &&
+        mlflow server
+        --backend-store-uri sqlite:////mlflow/db/mlflow.db
+        --default-artifact-root /mlflow/artifacts
+        --host 0.0.0.0
+        --port 5000
+    volumes:
+      - mlflow_data:/mlflow
+    ports:
+      - "5000:5000" # convenience port; not required to be public in real prod
+    networks:
+      - vllm_net

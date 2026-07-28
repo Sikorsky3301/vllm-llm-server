@@ -1,0 +1,225 @@
+{
+  "id": null,
+  "uid": "vllm-overview",
+  "title": "vLLM Overview",
+  "tags": ["vllm", "inference"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "10s",
+  "time": { "from": "now-15m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 100,
+      "type": "row",
+      "title": "Latency (lower is better)",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 1,
+      "title": "Time to First Token (p50 / p95)",
+      "description": "How long from sending a request until the first word starts appearing. p50 = typical case (half of requests are faster). p95 = worst case that still matters (only the slowest 5% are worse). This is what makes a chat feel responsive.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 1, "w": 12, "h": 9 },
+      "fieldConfig": {
+        "defaults": { "unit": "s", "custom": { "lineWidth": 2, "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "p50 (typical)" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }] },
+          { "matcher": { "id": "byName", "options": "p95 (worst case)" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] }
+        ]
+      },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.50, sum(rate(vllm:time_to_first_token_seconds_bucket[5m])) by (le))", "legendFormat": "p50 (typical)" },
+        { "refId": "B", "expr": "histogram_quantile(0.95, sum(rate(vllm:time_to_first_token_seconds_bucket[5m])) by (le))", "legendFormat": "p95 (worst case)" }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "End-to-End Request Latency (p50 / p95)",
+      "description": "How long from sending a request until the FULL response is finished generating (not just the first token). Always greater than or equal to time-to-first-token. Tells you total wait time for a complete answer.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 1, "w": 12, "h": 9 },
+      "fieldConfig": {
+        "defaults": { "unit": "s", "custom": { "lineWidth": 2, "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "p50 (typical)" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }] },
+          { "matcher": { "id": "byName", "options": "p95 (worst case)" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] }
+        ]
+      },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.50, sum(rate(vllm:e2e_request_latency_seconds_bucket[5m])) by (le))", "legendFormat": "p50 (typical)" },
+        { "refId": "B", "expr": "histogram_quantile(0.95, sum(rate(vllm:e2e_request_latency_seconds_bucket[5m])) by (le))", "legendFormat": "p95 (worst case)" }
+      ]
+    },
+    {
+      "id": 101,
+      "type": "row",
+      "title": "Throughput & Concurrency",
+      "gridPos": { "x": 0, "y": 10, "w": 24, "h": 1 },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 3,
+      "title": "Token Throughput",
+      "description": "Tokens processed per second, averaged over a 5-minute window. Generated = model output speed. Prompt = how fast input tokens are being read. Low numbers with light/occasional traffic are expected — this is a rate averaged over 5 minutes, not per-request speed.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 11, "w": 12, "h": 9 },
+      "fieldConfig": {
+        "defaults": { "unit": "tps", "custom": { "lineWidth": 2, "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "generated tok/s" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
+          { "matcher": { "id": "byName", "options": "prompt tok/s" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }] }
+        ]
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(vllm:generation_tokens_total[5m]))", "legendFormat": "generated tok/s" },
+        { "refId": "B", "expr": "sum(rate(vllm:prompt_tokens_total[5m]))", "legendFormat": "prompt tok/s" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Requests Running / Waiting",
+      "description": "Live snapshot (sampled every 5s) of how many requests are being processed right now (running) vs queued behind others (waiting). Both near 0 is normal for light/manual testing — it only rises under real concurrent load.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 11, "w": 12, "h": 9 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "lineWidth": 2, "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "running" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
+          { "matcher": { "id": "byName", "options": "waiting (queued)" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] }
+        ]
+      },
+      "targets": [
+        { "refId": "A", "expr": "vllm:num_requests_running", "legendFormat": "running" },
+        { "refId": "B", "expr": "vllm:num_requests_waiting", "legendFormat": "waiting (queued)" }
+      ]
+    },
+    {
+      "id": 102,
+      "type": "row",
+      "title": "Totals (last 15 minutes)",
+      "gridPos": { "x": 0, "y": 20, "w": 24, "h": 1 },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 5,
+      "title": "Total Requests",
+      "description": "How many requests completed successfully in the last 15 minutes.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 21, "w": 8, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "fixed", "fixedColor": "blue" } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "textMode": "value_and_name", "colorMode": "value" },
+      "targets": [
+        { "refId": "A", "expr": "sum(increase(vllm:request_success_total[15m]))" }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Total Generated Tokens",
+      "description": "How many output tokens the model produced in the last 15 minutes, across all requests.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 8, "y": 21, "w": 8, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "fixed", "fixedColor": "green" } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "textMode": "value_and_name", "colorMode": "value" },
+      "targets": [
+        { "refId": "A", "expr": "sum(increase(vllm:generation_tokens_total[15m]))" }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Total Prompt Tokens",
+      "description": "How many input tokens were sent to the model in the last 15 minutes, across all requests.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 16, "y": 21, "w": 8, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "fixed", "fixedColor": "purple" } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "textMode": "value_and_name", "colorMode": "value" },
+      "targets": [
+        { "refId": "A", "expr": "sum(increase(vllm:prompt_tokens_total[15m]))" }
+      ]
+    },
+    {
+      "id": 104,
+      "type": "row",
+      "title": "Per-Request Token Distribution",
+      "gridPos": { "x": 0, "y": 26, "w": 24, "h": 1 },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 9,
+      "title": "Generated Tokens per Request",
+      "description": "Distribution of how many output tokens EACH individual request produced (not a total or average). Each column is a time slice; darker/warmer cells show which token-count ranges were more common. This is the closest Grafana can get to 'per request' — for the exact token count of one specific request, check MLflow or the client script's printed output instead.",
+      "type": "heatmap",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 27, "w": 12, "h": 9 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "options": {
+        "calculate": false,
+        "color": { "mode": "scheme", "scheme": "Oranges", "exponent": 0.5, "steps": 64 },
+        "yAxis": { "unit": "short", "decimals": 0 }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(vllm:request_generation_tokens_bucket[$__rate_interval])) by (le)", "format": "heatmap", "legendFormat": "{{le}}" }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Prompt Tokens per Request",
+      "description": "Distribution of how many input tokens EACH individual request sent (not a total or average). Same idea as the generated-tokens heatmap, but for prompt/input size.",
+      "type": "heatmap",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 27, "w": 12, "h": 9 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "options": {
+        "calculate": false,
+        "color": { "mode": "scheme", "scheme": "Purples", "exponent": 0.5, "steps": 64 },
+        "yAxis": { "unit": "short", "decimals": 0 }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(vllm:request_prompt_tokens_bucket[$__rate_interval])) by (le)", "format": "heatmap", "legendFormat": "{{le}}" }
+      ]
+    },
+    {
+      "id": 103,
+      "type": "row",
+      "title": "GPU Capacity",
+      "gridPos": { "x": 0, "y": 36, "w": 24, "h": 1 },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 8,
+      "title": "GPU KV Cache Usage %",
+      "description": "How full vLLM's KV cache is (the GPU memory reserved for tracking ongoing conversations' context). 100% means no room for new requests until some finish — they'll queue up in \"waiting\" above. Rising toward 100% under load is a sign you may need a smaller max-model-len or more VRAM.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 37, "w": 24, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "max": 100,
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 15 },
+          "color": { "mode": "fixed", "fixedColor": "red" }
+        },
+        "overrides": []
+      },
+      "targets": [
+        { "refId": "A", "expr": "vllm:kv_cache_usage_perc * 100", "legendFormat": "KV cache %" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+# This file is rendered by the stock nginx image's entrypoint
+# (/docker-entrypoint.d/20-envsubst-on-templates.sh) at container start.
+# It has no ${VAR} placeholders left, so envsubst just copies it through
+# unchanged - kept as a .template for consistency with how it's mounted.
+
+# nginx's map hash bucket defaults to the CPU's cache line size (often just
+# 32-64 bytes), which is too small once map keys are full API-key header
+# values (`"Bearer sk-<43-char-random-string>"`). Set generously so this
+# doesn't break again as keys/usernames grow.
+map_hash_bucket_size 256;
+
+# Custom access-log format that records which user (API key) made each
+# request, so `docker compose logs nginx` shows WHO did what, not just
+# an anonymous IP.
+log_format main_with_user '$remote_addr - user=$api_user [$time_local] '
+                           '"$request" $status $body_bytes_sent '
+                           '"$http_referer" "$http_user_agent" rt=$request_time';
+
+# Resolves the Authorization header to a username by looking it up in the
+# per-user key file. Unknown/missing headers resolve to "-".
+#
+# /etc/nginx/api_keys.map is a flat, gitignored file (NOT a .template -
+# it has no ${VAR} placeholders for envsubst to touch) containing lines
+# like:
+#   "Bearer sk-<random>" alice;
+#   "Bearer sk-<random>" bob;
+# Manage it with scripts/manage_api_keys.py (add/list/revoke/rotate) -
+# never hand-edit it directly.
+map $http_authorization $api_user {
+    default "-";
+    include /etc/nginx/api_keys.map;
+}
+
+# 1 if $api_user resolved to a real user, 0 if it fell through to "-".
+map $api_user $api_auth_ok {
+    default 1;
+    "-"     0;
+}
+
+server {
+    listen 80;
+    server_name _;
+
+    access_log /var/log/nginx/access.log main_with_user;
+
+    proxy_buffering off;
+    proxy_http_version 1.1;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+    client_max_body_size 20m;
+
+    # Unauthenticated health probe, proxied straight to vLLM.
+    location = /health {
+        proxy_pass http://vllm:8000/health;
+    }
+
+    # NOTE: API keys give each user their own credential (see
+    # nginx/api_keys.map / scripts/manage_api_keys.py), but they're still
+    # static long-lived secrets with no expiry/rotation automation, no
+    # scopes, and no rate limiting - a single key can use the GPU without
+    # any cap. Swap for OAuth2/OIDC or an API gateway before using this
+    # beyond personal/small-team use.
+    location / {
+        if ($api_auth_ok = 0) {
+            add_header WWW-Authenticate "Bearer" always;
+            return 401;
+        }
+
+        proxy_pass http://vllm:8000;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Api-User $api_user;
+    }
+}

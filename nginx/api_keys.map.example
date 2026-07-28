@@ -1,0 +1,15 @@
+# nginx map entries, one per API key: exact Authorization header value on
+# the left (quoted), username to attribute requests to on the right
+# (bareword, no quotes), terminated with `;`.
+#
+# DO NOT hand-edit the real nginx/api_keys.map - use:
+#   python scripts/manage_api_keys.py add <username>
+#   python scripts/manage_api_keys.py list
+#   python scripts/manage_api_keys.py revoke <username>
+#
+# First-time setup (before the first `docker compose up`):
+#   cp nginx/api_keys.map.example nginx/api_keys.map
+#   python scripts/manage_api_keys.py add <your-username>
+#
+# Example entry (commented out - do not use this key, generate your own):
+# "Bearer sk-REPLACE_ME_EXAMPLE_KEY_DO_NOT_USE" alice;
